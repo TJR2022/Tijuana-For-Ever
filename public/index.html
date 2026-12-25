@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>Sala Tijuana Forever</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+<div id="entrada">
+  <form id="form-entrada" class="ventana">
+    <div class="barra-titulo">💬 Entrar al chat</div>
+    <div class="cartel">
+      <img src="img/fondo.jpg" alt="Tijuana de noche">
+      <h1>Tijuana For Ever <em>Chat Room</em></h1>
+      <p><b id="conectados">0</b> en línea ahora</p>
+    </div>
+    <label>Tu nick
+      <input id="nick" maxlength="18" minlength="3" required autocomplete="off" placeholder="Ej. Güerita_664">
+    </label>
+    <div class="fila">
+      <label>Edad <input id="edad" type="number" min="18" max="99" required></label>
+      <label>Soy
+        <select id="sexo"><option value="M">Mujer</option><option value="H">Hombre</option><option value="X">Prefiero no decir</option></select>
+      </label>
+    </div>
+    <div>Tu avatar <div id="avatares"></div></div>
+    <div>Color de tu nick <div id="colores"></div></div>
+    <p id="error" role="alert"></p>
+    <button class="grande">¡Entrar a la sala!</button>
+    <small>Solo mayores de 18. Respeta a los demás y no compartas datos personales.</small>
+  </form>
+</div>
+
+<div id="chat" hidden>
+  <header class="neon">
+    <img class="logo" src="img/logo.jpg" alt="Tijuana">
+    <div class="titulo">
+      <h1>👑 Tijuana For Ever <em>Chat Room</em></h1>
+      <p>Amigos • Buena Vibra • Sin Fronteras</p>
+    </div>
+    <button id="btn-detalles" class="pildora">Detalles ▾</button>
+    <button id="ver-lista" class="pildora">👥 <b id="en-linea">0</b></button>
+    <div id="detalles" class="neon" hidden>
+      <b>Salas abiertas</b>
+      <nav id="salas" aria-label="Salas"></nav>
+      <p>Solo mayores de 18. Respeto ante todo: no compartas datos personales ni archivos de desconocidos.</p>
+    </div>
+  </header>
+
+  <main>
+    <section id="sala" class="neon">
+      <div id="mensajes" aria-live="polite"></div>
+      <div id="rapidos">
+        <button data-texto="¡Hola a todos! 👋">👋 Saludar</button>
+        <button data-texto="¿Quién de Tijuana por aquí? 🌮">🌮 ¿Quién de Tijuana?</button>
+        <button data-texto="/trivia">🎲 Trivia</button>
+      </div>
+    </section>
+
+    <aside id="panel">
+      <div class="neon usuarios">
+        <div class="encabezado"><i class="punto"></i> En esta sala (<span id="total">0</span>)</div>
+        <input id="buscar" placeholder="🔎 Buscar nick">
+        <ul id="lista"></ul>
+      </div>
+      <div class="neon ajustes">
+        <label>🔔 Notificaciones <input type="checkbox" role="switch" id="op-notif"></label>
+        <label>🔊 Sonido <input type="checkbox" role="switch" id="op-sonido"></label>
+        <label>🌙 Modo oscuro <input type="checkbox" role="switch" id="op-oscuro"></label>
+      </div>
+    </aside>
+
+    <div id="barra" class="neon">
+      <div id="herramientas">
+        <button type="button" id="btn-emoji"><span>😀</span>Emojis</button>
+        <button type="button" data-archivo="image/gif"><span class="gif">GIF</span>GIF</button>
+        <button type="button" id="btn-sticker"><span>⭐</span>Stickers</button>
+        <button type="button" data-archivo="application/pdf"><span>📎</span>PDF</button>
+        <button type="button" data-archivo="image/jpeg,image/png,image/webp"><span>🖼️</span>Imagen</button>
+        <button type="button" id="btn-audio"><span>🎤</span><em>Audio</em></button>
+        <button type="button" data-archivo="video/mp4,video/webm"><span>▶️</span>Video</button>
+        <input type="file" id="archivo" hidden>
+      </div>
+      <form id="form-mensaje">
+        <input id="texto" maxlength="400" autocomplete="off" placeholder="Escribe tu mensaje aquí…">
+        <button title="Enviar">➤</button>
+      </form>
+      <div id="emojis" hidden></div>
+      <div id="stickers" hidden></div>
+    </div>
+  </main>
+
+  <footer>
+    <span><i class="punto" id="punto"></i> <span id="estado">Conectado a Tijuana For Ever</span></span>
+    <span class="centro">⭐ <b id="titulo-sala">Sala</b> • Amigos para Siempre ⭐</span>
+    <span id="reloj"></span>
+  </footer>
+</div>
+
+<div id="privados"></div>
+<div id="aviso" role="status" hidden></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

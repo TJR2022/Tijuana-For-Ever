@@ -1,0 +1,255 @@
+// Sala Tijuana Forever — servidor de chat en tiempo real
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const { Server } = require('socket.io');
+
+const PORT = process.env.PORT || 3000;
+const CUPO = Number(process.env.CUPO || 30);        // usuarios por sala
+const ADMIN_KEY = process.env.ADMIN_KEY || '';      // para /expulsar (vacío = desactivado)
+const NOMBRE = 'Tijuana Forever';
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { maxHttpBufferSize: 2.2 * 1024 * 1024 });
+app.use(express.static(path.join(__dirname, 'public')));
+
+const salas = new Map();     // numero -> { usuarios:Set, historial:[], trivia }
+const usuarios = new Map();  // socket.id -> usuario
+const vetados = new Map();   // ip -> hasta cuándo
+
+const COLORES = ['#ffd93b', '#ff4fd8', '#22e6ff', '#4dff88', '#ff5c6c', '#ffa53b', '#b98cff', '#ffffff'];
+const AVATARES = ['😎', '👩', '👨', '🤖', '⚽', '🎵', '🌮', '🌵', '🎮', '🦊', '🌹', '🛒'];
+
+// Solo se aceptan archivos cuyo contenido coincide con el tipo declarado
+const firma = (b, texto, desde = 0) => b.subarray(desde, desde + texto.length).toString('latin1') === texto;
+const webm = (b) => firma(b, '\x1a\x45\xdf\xa3');
+const mp4 = (b) => firma(b, 'ftyp', 4);
+const TIPOS = {
+  'image/jpeg': (b) => firma(b, '\xff\xd8\xff'),
+  'image/png': (b) => firma(b, '\x89PNG'),
+  'image/webp': (b) => firma(b, 'RIFF') && firma(b, 'WEBP', 8),
+  'image/gif': (b) => firma(b, 'GIF8'),
+  'audio/webm': webm, 'video/webm': webm, 'audio/mp4': mp4, 'video/mp4': mp4,
+  'audio/ogg': (b) => firma(b, 'OggS'),
+  'application/pdf': (b) => firma(b, '%PDF'),
+};
+
+const TRIVIA = [
+  ['¿En qué estado está Tijuana?', ['baja california', 'bc']],
+  ['¿Qué famosa ensalada se inventó en Tijuana?', ['cesar', 'ensalada cesar']],
+  ['¿Cómo se llama la avenida más famosa del centro de Tijuana?', ['revolucion', 'avenida revolucion', 'la revu', 'revu']],
+  ['¿Con qué ciudad de Estados Unidos colinda Tijuana?', ['san diego']],
+  ['¿Qué animal rayado "de mentiras" es típico de las fotos en la Revu?', ['burro', 'burro cebra', 'burrocebra', 'cebra']],
+  ['¿Qué significan las siglas CECUT? Escribe la segunda palabra: Centro ...', ['cultural']],
+];
+
+const limpiar = (t, max) => String(t ?? '').replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E]/g, '').trim().slice(0, max);
+const normal = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!.]/g, '').trim();
+const canal = (n) => `sala-${n}`;
+const nombreSala = (n) => (n === 1 ? NOMBRE : `${NOMBRE} ${n}`);
+
+// Primera sala con lugar; si todas están llenas, abre la siguiente.
+function salaConLugar() {
+  for (let n = 1; ; n++) {
+    const s = salas.get(n);
+    if (!s) { salas.set(n, { usuarios: new Set(), historial: [], trivia: null }); return n; }
+    if (s.usuarios.size < CUPO) return n;
+  }
+}
+
+const publico = (u) => ({ id: u.id, nick: u.nick, edad: u.edad, sexo: u.sexo, color: u.color, avatar: u.avatar, admin: u.admin });
+const lista = (n) => [...(salas.get(n)?.usuarios ?? [])].map((id) => publico(usuarios.get(id)));
+
+function avisarSalas() {
+  const resumen = [...salas.entries()].sort((a, b) => a[0] - b[0])
+    .map(([n, s]) => ({ n, nombre: nombreSala(n), total: s.usuarios.size, cupo: CUPO }));
+  io.emit('salas', resumen);
+}
+
+function mensajeSala(n, msg) {
+  const s = salas.get(n);
+  if (!s) return;
+  const m = { ...msg, hora: Date.now() };
+  if (!m.datos) s.historial.push(m);
+  if (s.historial.length > 40) s.historial.shift();
+  io.to(canal(n)).emit('mensaje', m);
+}
+const sistema = (n, texto) => mensajeSala(n, { tipo: 'sistema', texto });
+
+function entrar(socket, n) {
+  const u = usuarios.get(socket.id);
+  const s = salas.get(n);
+  u.sala = n;
+  s.usuarios.add(socket.id);
+  socket.join(canal(n));
+  socket.emit('en-sala', { n, nombre: nombreSala(n), historial: s.historial });
+  sistema(n, `👋 ${u.nick} entró a la sala. ¡Salúdenle!`);
+  io.to(canal(n)).emit('lista', lista(n));
+  avisarSalas();
+}
+
+function salir(socket) {
+  const u = usuarios.get(socket.id);
+  if (!u?.sala) return;
+  const n = u.sala;
+  const s = salas.get(n);
+  u.sala = null;
+  s.usuarios.delete(socket.id);
+  socket.leave(canal(n));
+  if (s.usuarios.size === 0) {
+    clearTimeout(s.trivia?.reloj);
+    if (n !== 1) salas.delete(n); else { s.historial = []; s.trivia = null; }
+  } else {
+    sistema(n, `🚪 ${u.nick} salió de la sala.`);
+    io.to(canal(n)).emit('lista', lista(n));
+  }
+  avisarSalas();
+}
+
+// Anti-flood: máximo 6 mensajes cada 5 segundos
+function permitido(u) {
+  const ahora = Date.now();
+  u.marcas = u.marcas.filter((t) => ahora - t < 5000);
+  if (u.marcas.length >= 6) return false;
+  u.marcas.push(ahora);
+  return true;
+}
+
+function iniciarTrivia(n) {
+  const s = salas.get(n);
+  if (s.trivia) return sistema(n, `🤔 Ya hay pregunta: ${s.trivia.pregunta}`);
+  const [pregunta, respuestas] = TRIVIA[Math.floor(Math.random() * TRIVIA.length)];
+  s.trivia = {
+    pregunta, respuestas,
+    reloj: setTimeout(() => { s.trivia = null; sistema(n, `⏰ Se acabó el tiempo. Era: ${respuestas[0]}`); }, 45000),
+  };
+  sistema(n, `🎲 TRIVIA (45 seg): ${pregunta}`);
+}
+
+io.on('connection', (socket) => {
+  // Detrás de un proxy de confianza, define TRUST_PROXY=1
+  const h = socket.handshake.headers;
+  const reenviada = process.env.TRUST_PROXY && (h['cf-connecting-ip'] || h['x-forwarded-for']);
+  const ip = reenviada ? reenviada.split(',').pop().trim() : socket.handshake.address;
+
+  socket.on('registrar', (datos, responder) => {
+    if (typeof responder !== 'function' || usuarios.has(socket.id)) return;
+    if ((vetados.get(ip) || 0) > Date.now()) return responder({ error: 'Fuiste expulsado. Intenta más tarde.' });
+    const nick = limpiar(datos?.nick, 18).replace(/\s+/g, '_');
+    const edad = Number(datos?.edad);
+    if (nick.length < 3) return responder({ error: 'El nick necesita al menos 3 caracteres.' });
+    if (!Number.isInteger(edad) || edad < 18 || edad > 99) return responder({ error: 'La sala es solo para mayores de 18.' });
+    if (['sistema', 'admin', 'moderador'].includes(normal(nick)) ||
+        [...usuarios.values()].some((u) => normal(u.nick) === normal(nick))) {
+      return responder({ error: 'Ese nick ya está ocupado, prueba otro.' });
+    }
+    const u = {
+      id: socket.id, nick, edad,
+      sexo: ['H', 'M', 'X'].includes(datos.sexo) ? datos.sexo : 'X',
+      color: COLORES.includes(datos.color) ? datos.color : COLORES[1],
+      avatar: AVATARES.includes(datos.avatar) ? datos.avatar : AVATARES[0],
+      admin: false, sala: null, marcas: [], ip,
+    };
+    usuarios.set(socket.id, u);
+    responder({ ok: true, yo: publico(u) });
+    entrar(socket, salaConLugar());
+  });
+
+  socket.on('cambiar-sala', (n) => {
+    const u = usuarios.get(socket.id);
+    const s = salas.get(n);
+    if (!u || !s || u.sala === n) return;
+    if (s.usuarios.size >= CUPO) return socket.emit('aviso', 'Esa sala está llena.');
+    if (!permitido(u)) return socket.emit('aviso', 'Más despacio 🙂');
+    salir(socket);
+    if (!salas.has(n)) salas.set(n, s);
+    entrar(socket, n);
+  });
+
+  socket.on('mensaje', (texto) => {
+    const u = usuarios.get(socket.id);
+    texto = limpiar(texto, 400);
+    if (!u?.sala || !texto) return;
+    if (!permitido(u)) return socket.emit('aviso', 'Vas muy rápido, espera unos segundos.');
+
+    if (texto.startsWith('/')) {
+      const [cmd, ...resto] = texto.split(' ');
+      const arg = resto.join(' ');
+      if (cmd === '/trivia') return iniciarTrivia(u.sala);
+      if (cmd === '/admin') {
+        u.admin = !!ADMIN_KEY && arg === ADMIN_KEY;
+        io.to(canal(u.sala)).emit('lista', lista(u.sala));
+        return socket.emit('aviso', u.admin ? 'Ahora eres moderador.' : 'Clave incorrecta.');
+      }
+      if (cmd === '/expulsar' && u.admin) {
+        const meta = [...usuarios.values()].find((x) => normal(x.nick) === normal(arg));
+        if (!meta) return socket.emit('aviso', 'No encontré ese nick.');
+        vetados.set(meta.ip, Date.now() + 30 * 60 * 1000);
+        io.sockets.sockets.get(meta.id)?.emit('expulsado');
+        return io.sockets.sockets.get(meta.id)?.disconnect(true);
+      }
+      return socket.emit('aviso', 'Comandos: /trivia');
+    }
+
+    mensajeSala(u.sala, { tipo: 'chat', de: publico(u), texto });
+
+    const s = salas.get(u.sala);
+    if (s.trivia && s.trivia.respuestas.includes(normal(texto))) {
+      clearTimeout(s.trivia.reloj);
+      s.trivia = null;
+      sistema(u.sala, `🏆 ¡${u.nick} acertó la trivia!`);
+    }
+  });
+
+  socket.on('sticker', (s) => {
+    const u = usuarios.get(socket.id);
+    s = limpiar(s, 12);
+    if (!u?.sala || !/^[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F]+$/u.test(s)) return;
+    if (!permitido(u)) return socket.emit('aviso', 'Vas muy rápido, espera unos segundos.');
+    mensajeSala(u.sala, { tipo: 'sticker', de: publico(u), texto: s });
+  });
+
+  socket.on('media', (archivo, responder) => {
+    const u = usuarios.get(socket.id);
+    if (typeof responder !== 'function' || !u?.sala) return;
+    const { mime, datos } = archivo ?? {};
+    if (!Buffer.isBuffer(datos) || datos.length > 2 * 1024 * 1024 || !Object.hasOwn(TIPOS, mime) || !TIPOS[mime](datos)) {
+      return responder({ error: 'Archivo no permitido o mayor de 2 MB.' });
+    }
+    if (Date.now() - (u.ultimoArchivo || 0) < 10000) return responder({ error: 'Espera 10 segundos entre archivos.' });
+    u.ultimoArchivo = Date.now();
+    mensajeSala(u.sala, { tipo: 'media', de: publico(u), mime, datos });
+    responder({ ok: true });
+  });
+
+  // Privados: solo los reciben el remitente y el destinatario, y no se guardan.
+  socket.on('privado', (datos, responder) => {
+    const u = usuarios.get(socket.id);
+    const meta = usuarios.get(datos?.para);
+    const texto = limpiar(datos?.texto, 400);
+    if (typeof responder !== 'function' || !u || !texto) return;
+    if (!meta || meta.id === u.id) return responder({ error: 'Esa persona ya no está conectada.' });
+    if (!permitido(u)) return responder({ error: 'Vas muy rápido, espera unos segundos.' });
+    const m = { de: publico(u), texto, hora: Date.now() };
+    io.to(meta.id).emit('privado', m);
+    responder({ ok: true, m });
+  });
+
+  socket.on('zumbido', (para) => {
+    const u = usuarios.get(socket.id);
+    if (!u || !usuarios.has(para) || para === u.id) return;
+    if (Date.now() - (u.ultimoZumbido || 0) < 10000) return socket.emit('aviso', 'Espera 10 segundos para otro zumbido.');
+    u.ultimoZumbido = Date.now();
+    io.to(para).emit('zumbido', publico(u));
+  });
+
+  socket.on('disconnect', () => {
+    salir(socket);
+    usuarios.delete(socket.id);
+  });
+
+  avisarSalas();
+});
+
+server.listen(PORT, () => console.log(`Sala ${NOMBRE} lista en http://localhost:${PORT}`));
