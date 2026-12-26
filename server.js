@@ -3,6 +3,8 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const fs = require('fs');
+const { censurar, nickGrosero } = require('./filtro');
 
 const PORT = process.env.PORT || 3000;
 const CUPO = Number(process.env.CUPO || 30);        // usuarios por sala
@@ -12,10 +14,18 @@ const NOMBRE = 'Tijuana Forever';
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 2.2 * 1024 * 1024 });
+// La vista previa de WhatsApp/Facebook necesita la dirección completa del sitio
+const pagina = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+app.get(['/', '/index.html'], (req, res) => {
+  const host = /^[\w.-]+(:\d+)?$/.test(req.headers.host || '') ? req.headers.host : 'localhost';
+  const url = (process.env.URL_PUBLICA || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${host}`).replace(/\/$/, '');
+  res.type('html').send(pagina.replaceAll('__URL__', url));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 const salas = new Map();     // numero -> { usuarios:Set, historial:[], trivia }
 const usuarios = new Map();  // socket.id -> usuario
+const reportes = [];          // últimos reportes (solo los ve el administrador)
 const vetados = new Map();   // ip -> hasta cuándo
 
 const COLORES = ['#ffd93b', '#ff4fd8', '#22e6ff', '#4dff88', '#ff5c6c', '#ffa53b', '#b98cff', '#ffffff'];
@@ -165,6 +175,7 @@ io.on('connection', (socket) => {
     let nick = limpiar(datos?.nick, 100).replace(/\s+/g, '_');
     if (!admin) nick = nick.replace(/[👑⭐]/gu, '');   // nadie más puede fingir la corona
     nick = [...nick].slice(0, 24).join('');
+    if (!admin && nickGrosero(nick)) return responder({ error: 'Ese nick no está permitido, elige otro.' });
     if (nick.startsWith('/')) return responder({ error: 'El nick no puede empezar con /.' });
     const edad = Number(datos?.edad);
     if (nick.length < 3) return responder({ error: 'El nick necesita al menos 3 caracteres.' });
@@ -183,6 +194,7 @@ io.on('connection', (socket) => {
     };
     usuarios.set(socket.id, u);
     responder({ ok: true, yo: publico(u) });
+    if (admin) reportes.forEach((r) => socket.emit('reporte', r));
     entrar(socket, salaConLugar());
   });
 
@@ -209,6 +221,7 @@ io.on('connection', (socket) => {
       if (cmd === '/trivia') return iniciarTrivia(u.sala);
       if (cmd === '/admin') {
         u.admin = claveCorrecta(ip, arg);
+        if (u.admin) reportes.forEach((r) => socket.emit('reporte', r));
         io.to(canal(u.sala)).emit('lista', lista(u.sala));
         return socket.emit('aviso', u.admin ? 'Ahora eres moderador.' : 'Clave incorrecta.');
       }
@@ -220,7 +233,7 @@ io.on('connection', (socket) => {
       return socket.emit('aviso', 'Comandos: /trivia');
     }
 
-    mensajeSala(u.sala, { tipo: 'chat', de: publico(u), texto });
+    mensajeSala(u.sala, { tipo: 'chat', de: publico(u), texto: u.admin ? texto : censurar(texto) });
 
     const s = salas.get(u.sala);
     if (s.trivia && s.trivia.respuestas.includes(normal(texto))) {
@@ -272,6 +285,24 @@ io.on('connection', (socket) => {
     io.to(para).emit('zumbido', publico(u));
   });
 
+  socket.on('reportar', (datos, responder) => {
+    const u = usuarios.get(socket.id);
+    const meta = usuarios.get(datos?.id);
+    if (typeof responder !== 'function' || !u) return;
+    if (!meta || meta.id === u.id) return responder({ error: 'Esa persona ya no está conectada.' });
+    if (Date.now() - (u.ultimoReporte || 0) < 30000) return responder({ error: 'Espera 30 segundos para otro reporte.' });
+    u.ultimoReporte = Date.now();
+    const dichos = [...salas.values()].flatMap((s) => s.historial).filter((m) => m.de?.id === meta.id && m.texto);
+    const r = {
+      rid: `${Date.now()}-${socket.id}`, hora: Date.now(), id: meta.id, nick: meta.nick, por: u.nick,
+      motivo: limpiar(datos.motivo, 200), mensajes: dichos.slice(-5).map((m) => m.texto),
+    };
+    reportes.push(r);
+    if (reportes.length > 50) reportes.shift();
+    usuarios.forEach((x) => x.admin && io.to(x.id).emit('reporte', r));
+    responder({ ok: true });
+  });
+
   // Funciones exclusivas del administrador (el permiso se revisa en el servidor)
   const soloAdmin = (evento, accion) => socket.on(evento, (dato) => {
     const u = usuarios.get(socket.id);
@@ -293,6 +324,10 @@ io.on('connection', (socket) => {
   soloAdmin('admin:limpiar', (u) => {
     salas.get(u.sala).historial = [];
     io.to(canal(u.sala)).emit('limpiar');
+  });
+  soloAdmin('admin:descartar', (u, rid) => {
+    const i = reportes.findIndex((r) => r.rid === rid);
+    if (i >= 0) reportes.splice(i, 1);
   });
   soloAdmin('admin:perdonar', () => { vetados.clear(); socket.emit('aviso', 'Se quitaron todos los bloqueos.'); });
 

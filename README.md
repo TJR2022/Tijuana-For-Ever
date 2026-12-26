@@ -29,3 +29,15 @@ En la pantalla de entrada abre "Acceso VIP administrador" y escribe tu ADMIN_KEY
 
 ## Prueba automática
 Con el servidor encendido, en otra terminal: `npm test`.
+
+## Rentar el espacio del banner
+Edita `public/banners.json`. En `contacto` pon tu enlace, por ejemplo `https://wa.me/52XXXXXXXXXX` o `mailto:tucorreo@ejemplo.com`.
+Agrega un bloque por cliente dentro de `anuncios`, separados por comas:
+
+    { "titulo": "Tacos El Güero", "imagen": "img/tacos.jpg", "enlace": "https://ejemplo.com", "hasta": "2027-01-31" }
+
+La imagen va en `public/img` (recomendado 1000 x 120 px). El anuncio se oculta solo después de la fecha `hasta`.
+
+## Moderación
+- Groserías: se tapan en la sala y no se aceptan en el nick. Lista en `groserias.json`. No filtra privados, audios ni imágenes.
+- Reportes: clic derecho en un usuario, o 🚩 en el privado. Los ves en 👑 VIP; se borran si el servidor se reinicia.

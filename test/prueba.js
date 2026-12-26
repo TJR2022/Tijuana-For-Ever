@@ -59,6 +59,16 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     jefe.close(); await espera(200);
   }
 
+  const { censurar, nickGrosero } = require('../filtro');
+  assert.strictEqual(censurar('eres un puuutooo, p3ndejo'), 'eres un ********, *******');
+  assert.strictEqual(censurar('mi computadora y la disputa'), 'mi computadora y la disputa');
+  assert(nickGrosero('el_puto99') && !nickGrosero('Disputado'));
+  const rep = await new Promise((ok) => gente[2].s.emit('reportar', { id: gente[3].yo.id, motivo: 'molesta' }, ok));
+  assert(rep.ok);
+  const html = await (await fetch(URL)).text();
+  assert(html.includes('/img/compartir.jpg') && !html.includes('__URL__'));
+  console.log('OK  filtro de groserías, reporte y vista previa');
+
   gente[30].s.close(); await espera(300);
   assert.strictEqual(gente[0].salas.length, 1);
   console.log('OK  la sala extra se cierra al quedar vacía');

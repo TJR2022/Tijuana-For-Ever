@@ -3,7 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
-<title>Sala Tijuana Forever</title>
+<title>Tijuana For Ever Chat Room</title>
+<meta name="description" content="Chat de Tijuana: amigos, buena vibra, sin fronteras. Entra gratis. +18">
+<meta property="og:type" content="website">
+<meta property="og:title" content="👑 Tijuana For Ever Chat Room">
+<meta property="og:description" content="Amigos • Buena Vibra • Sin Fronteras. Entra a platicar. +18">
+<meta property="og:url" content="__URL__/">
+<meta property="og:image" content="__URL__/img/compartir.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -45,9 +54,12 @@
 <div id="chat" hidden>
   <header class="neon">
     <img class="logo" src="img/logo.jpg" alt="Tijuana">
-    <div class="titulo">
+    <div id="carrusel">
+    <div class="titulo lamina activa">
       <h1>👑 Tijuana For Ever <em>Chat Room</em></h1>
       <p>Amigos • Buena Vibra • Sin Fronteras</p>
+    </div>
+    <div id="puntos"></div>
     </div>
     <button id="btn-vip" class="pildora" hidden>👑 VIP</button>
     <button id="btn-detalles" class="pildora">Detalles ▾</button>
@@ -119,6 +131,8 @@
     <label>Anuncio para todas las salas <input id="anuncio" maxlength="300"></label>
     <button type="button" id="enviar-anuncio">📢 Anunciar</button>
     <div class="fila"><button type="button" id="limpiar-sala">🧹 Limpiar sala</button><button type="button" id="perdonar">🔓 Quitar bloqueos</button></div>
+    <b>🚩 Reportes (<span id="num-reportes">0</span>)</b>
+    <ul id="reportes"></ul>
     <b>Usuarios de la sala</b>
     <ul id="vip-usuarios"></ul>
   </div>
@@ -130,5 +144,6 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="app.js"></script>
+<script src="banners.js"></script>
 </body>
 </html>

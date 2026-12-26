@@ -203,6 +203,7 @@ function abrirPrivado(u, enfocar = true) {
       el('button', { type: 'button', textContent, title, onclick: (e) => { e.stopPropagation(); accion(); } });
     barra.append(
       boton('📳', 'Zumbido', () => socket.emit('zumbido', u.id)),
+      boton('🚩', 'Reportar', () => reportar(u)),
       boton('🚫', 'Ignorar', () => {
         ignorados.add(u.nick);
         raiz.remove(); ventanas.delete(u.id);
@@ -432,13 +433,14 @@ function expulsarA(u) {
   if (confirm(`¿Expulsar a ${u.nick} por 30 minutos?`)) socket.emit('admin:expulsar', u.id);
 }
 function menuAdmin(e, u) {
-  if (!yo?.admin || u.id === yo.id) return;
+  if (u.id === yo?.id) return;
   e.preventDefault();
   const menu = $('#menu');
   const opcion = (textContent, accion) => el('button', { type: 'button', textContent, onclick: () => { menu.hidden = true; accion(); } });
   menu.replaceChildren(el('b', { textContent: u.nick }),
-    opcion('⛔ Expulsar de la sala', () => expulsarA(u)),
-    opcion('🔒 Mensaje privado', () => abrirPrivado(u)));
+    opcion('🔒 Mensaje privado', () => abrirPrivado(u)),
+    opcion('🚩 Reportar', () => reportar(u)));
+  if (yo?.admin) menu.append(opcion('⛔ Expulsar de la sala', () => expulsarA(u)));
   menu.hidden = false;
   menu.style.left = Math.max(4, Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
   menu.style.top = Math.max(4, Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)) + 'px';
@@ -467,3 +469,28 @@ $('#enviar-anuncio').onclick = () => { socket.emit('admin:anuncio', $('#anuncio'
 $('#limpiar-sala').onclick = () => confirm('¿Borrar los mensajes de esta sala para todos?') && socket.emit('admin:limpiar');
 $('#perdonar').onclick = () => socket.emit('admin:perdonar');
 socket.on('limpiar', () => $('#mensajes').replaceChildren());
+
+/* ---------- Reportes ---------- */
+function reportar(u) {
+  const motivo = prompt(`¿Por qué reportas a ${u.nick}?`);
+  if (motivo === null) return;
+  socket.emit('reportar', { id: u.id, motivo }, (r) => aviso(r.error || 'Reporte enviado al administrador. Gracias.'));
+}
+const contar = () => {
+  const n = $('#reportes').children.length;
+  $('#num-reportes').textContent = n;
+  $('#btn-vip').textContent = n ? `👑 VIP 🚩${n}` : '👑 VIP';
+};
+socket.on('reporte', (r) => {
+  if (document.getElementById(r.rid)) return;
+  const li = el('li', { id: r.rid, className: 'reporte' },
+    el('div', {}, el('b', { textContent: r.nick }), ` reportado por ${r.por} a las ${hora(r.hora)}`),
+    el('div', { textContent: 'Motivo: ' + (r.motivo || 'sin detalle') }),
+    ...r.mensajes.map((t) => el('small', { textContent: '“' + t + '”' })));
+  li.append(el('div', {},
+    el('button', { type: 'button', textContent: '⛔ Expulsar', onclick: () => expulsarA({ id: r.id, nick: r.nick }) }),
+    el('button', { type: 'button', textContent: '✔ Descartar', onclick: () => { socket.emit('admin:descartar', r.rid); li.remove(); contar(); } })));
+  $('#reportes').prepend(li);
+  contar();
+  if (yo?.admin) { aviso(`🚩 Nuevo reporte contra ${r.nick}`); alertar('Nuevo reporte', r.nick); }
+});
