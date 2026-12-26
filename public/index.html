@@ -131,6 +131,15 @@
     <label>Anuncio para todas las salas <input id="anuncio" maxlength="300"></label>
     <button type="button" id="enviar-anuncio">📢 Anunciar</button>
     <div class="fila"><button type="button" id="limpiar-sala">🧹 Limpiar sala</button><button type="button" id="perdonar">🔓 Quitar bloqueos</button></div>
+    <b>🖼️ Banners rentados</b>
+    <label>Foto del cliente <input type="file" id="banner-foto" accept="image/jpeg,image/png,image/webp"></label>
+    <img id="banner-vista" alt="Vista previa" hidden>
+    <label>Nombre del negocio <input id="banner-titulo" maxlength="60"></label>
+    <label>Enlace (WhatsApp o página) <input id="banner-enlace" maxlength="300" placeholder="https://wa.me/52..."></label>
+    <label>Plan <select id="banner-plan"><option value="semana">Semana - $35 MXN</option><option value="mes">Mes (30 días) - $135 MXN</option></select></label>
+    <button type="button" id="banner-subir">⬆️ Publicar banner</button>
+    <small id="banner-nota"></small>
+    <ul id="banner-lista"></ul>
     <b>🚩 Reportes (<span id="num-reportes">0</span>)</b>
     <ul id="reportes"></ul>
     <b>Usuarios de la sala</b>

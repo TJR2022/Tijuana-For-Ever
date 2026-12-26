@@ -494,3 +494,52 @@ socket.on('reporte', (r) => {
   contar();
   if (yo?.admin) { aviso(`🚩 Nuevo reporte contra ${r.nick}`); alertar('Nuevo reporte', r.nick); }
 });
+
+/* ---------- Banners rentados (administrador) ---------- */
+let fotoBanner = null;
+$('#banner-foto').onchange = async () => {
+  const f = $('#banner-foto').files[0];
+  fotoBanner = null;
+  $('#banner-vista').hidden = true;
+  if (!f) return;
+  try {
+    const img = await createImageBitmap(f);
+    const k = Math.min(1, 1000 / img.width, 300 / img.height);
+    const c = el('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    const x = c.getContext('2d');
+    x.fillStyle = '#07103a';
+    x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(img, 0, 0, c.width, c.height);
+    fotoBanner = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
+    URL.revokeObjectURL($('#banner-vista').src);
+    $('#banner-vista').src = URL.createObjectURL(fotoBanner);
+    $('#banner-vista').hidden = false;
+  } catch { aviso('No pude leer esa imagen.'); }
+};
+
+function pintarBanners(r) {
+  if (r.error) return aviso(r.error);
+  $('#banner-nota').textContent = r.permanente ? 'Se guardan en tu GitHub.' : '⚠️ Falta GITHUB_TOKEN: los banners se borran si el servidor se reinicia.';
+  $('#banner-lista').replaceChildren(...r.anuncios.map((a) => el('li', {},
+    el('span', { textContent: `${a.titulo} · $${a.precio} · ${a.vencido ? 'VENCIDO' : 'hasta ' + a.hasta}` }),
+    el('button', { type: 'button', textContent: '🗑️ Quitar', onclick: () => confirm(`¿Quitar el banner de ${a.titulo}?`) && socket.emit('admin:banner-quitar', a.id, pintarBanners) }))));
+}
+$('#btn-vip').addEventListener('click', () => yo?.admin && socket.emit('admin:banners', null, pintarBanners));
+
+$('#banner-subir').onclick = async () => {
+  if (!fotoBanner) return aviso('Primero elige la foto.');
+  const boton = $('#banner-subir');
+  boton.disabled = true;
+  socket.timeout(60000).emit('admin:banner-subir', {
+    datos: await fotoBanner.arrayBuffer(), titulo: $('#banner-titulo').value, enlace: $('#banner-enlace').value.trim(), plan: $('#banner-plan').value,
+  }, (err, r) => {
+    boton.disabled = false;
+    if (err) return aviso('Tardó demasiado. Cierra y abre el panel para ver si se publicó.');
+    pintarBanners(r);
+    if (r.error) return;
+    aviso('Banner publicado ✅');
+    fotoBanner = null;
+    $('#banner-foto').value = $('#banner-titulo').value = $('#banner-enlace').value = '';
+    $('#banner-vista').hidden = true;
+  });
+};

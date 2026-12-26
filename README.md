@@ -41,3 +41,8 @@ La imagen va en `public/img` (recomendado 1000 x 120 px). El anuncio se oculta s
 ## Moderación
 - Groserías: se tapan en la sala y no se aceptan en el nick. Lista en `groserias.json`. No filtra privados, audios ni imágenes.
 - Reportes: clic derecho en un usuario, o 🚩 en el privado. Los ves en 👑 VIP; se borran si el servidor se reinicia.
+
+## Banners desde el panel VIP
+Semana $35 MXN, mes (30 días) $135 MXN (precios en `anuncios.js`). El cobro se hace por fuera.
+Para que no se borren al reiniciar, agrega en Render la variable `GITHUB_TOKEN` (token fine-grained, solo este repositorio, permiso Contents: Read and write).
+Se guardan en la rama `anuncios`. `GITHUB_REPO` cambia el repositorio.

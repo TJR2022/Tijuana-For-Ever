@@ -189,3 +189,8 @@ header{min-height:80px}
 #reportes .reporte{border:1px solid #ff5c6c;border-radius:10px;padding:6px 8px;margin-bottom:6px;overflow-wrap:anywhere;font-size:13px}
 #reportes small{display:block;text-align:left}
 #reportes button{margin:4px 6px 0 0}
+
+.vip-cuerpo>*{flex-shrink:0}
+#banner-vista{max-width:100%;max-height:90px;object-fit:contain}
+#banner-lista{list-style:none}
+#banner-lista li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;font-size:13px}

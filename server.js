@@ -4,6 +4,7 @@ const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
 const fs = require('fs');
+const anuncios = require('./anuncios');
 const { censurar, nickGrosero } = require('./filtro');
 
 const PORT = process.env.PORT || 3000;
@@ -20,6 +21,12 @@ app.get(['/', '/index.html'], (req, res) => {
   const host = /^[\w.-]+(:\d+)?$/.test(req.headers.host || '') ? req.headers.host : 'localhost';
   const url = (process.env.URL_PUBLICA || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${host}`).replace(/\/$/, '');
   res.type('html').send(pagina.replaceAll('__URL__', url));
+});
+app.get('/api/anuncios', (req, res) => res.set('cache-control', 'no-store').json({ planes: anuncios.PLANES, anuncios: anuncios.vigentes() }));
+app.get('/anuncios/:id.jpg', (req, res) => {
+  const img = anuncios.imagen(req.params.id);
+  if (!img) return res.sendStatus(404);
+  res.set('x-content-type-options', 'nosniff').type('jpg').send(img);
 });
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -325,6 +332,31 @@ io.on('connection', (socket) => {
     salas.get(u.sala).historial = [];
     io.to(canal(u.sala)).emit('limpiar');
   });
+  // Banners rentados
+  const panel = () => ({ anuncios: anuncios.todos(), permanente: anuncios.permanente() });
+  const conRespuesta = (evento, accion) => socket.on(evento, async (dato, responder) => {
+    const u = usuarios.get(socket.id);
+    if (!u?.admin || typeof responder !== 'function') return;
+    try {
+      await accion(dato);
+      if (evento !== 'admin:banners') io.emit('anuncios');
+      responder(panel());
+    } catch (e) {
+      console.error('Anuncios:', e.message);
+      responder({ error: `No se pudo guardar: ${e.message}` });
+    }
+  });
+  conRespuesta('admin:banners', () => anuncios.iniciar());
+  conRespuesta('admin:banner-quitar', (id) => anuncios.quitar(id));
+  conRespuesta('admin:banner-subir', async (d) => {
+    const { datos, plan } = d ?? {};
+    if (!Buffer.isBuffer(datos) || datos.length > 600 * 1024 || !TIPOS['image/jpeg'](datos)) throw new Error('imagen no válida o muy grande');
+    if (!Object.hasOwn(anuncios.PLANES, plan)) throw new Error('elige semana o mes');
+    const enlace = limpiar(d.enlace, 300);
+    if (enlace && !/^(https?:\/\/|mailto:|tel:)/i.test(enlace)) throw new Error('el enlace debe empezar con https://');
+    await anuncios.agregar({ datos, plan, enlace, titulo: limpiar(d.titulo, 60) || 'Anuncio' });
+  });
+
   soloAdmin('admin:descartar', (u, rid) => {
     const i = reportes.findIndex((r) => r.rid === rid);
     if (i >= 0) reportes.splice(i, 1);
@@ -339,4 +371,5 @@ io.on('connection', (socket) => {
   avisarSalas();
 });
 
+anuncios.iniciar().catch((e) => console.error('No pude cargar los anuncios:', e.message));
 server.listen(PORT, () => console.log(`Sala ${NOMBRE} lista en http://localhost:${PORT}`));
