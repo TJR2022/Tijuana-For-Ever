@@ -278,13 +278,13 @@ io.on('connection', (socket) => {
     if (u?.admin && u.sala) accion(u, dato);
   });
   soloAdmin('admin:expulsar', (u, id) => expulsar(u, usuarios.get(id)));
-  soloAdmin('admin:rafaga', (u, lineas) => {
-    if (!Array.isArray(lineas)) return;
-    const textos = lineas.slice(0, 60).map((t) => limpiar(t, 400)).filter(Boolean);
-    const ahora = Date.now();
-    u.rafagas = (u.rafagas || []).filter((t) => ahora - t < 5000);
-    if (u.rafagas.length + textos.length > 60) return socket.emit('aviso', 'Máximo 60 mensajes cada 5 segundos.');
-    textos.forEach((texto) => { u.rafagas.push(ahora); mensajeSala(u.sala, { tipo: 'chat', de: publico(u), texto }); });
+  // Un solo mensaje repetido 60 veces en la sala (1 segundo mínimo entre clics)
+  soloAdmin('admin:rafaga', (u, texto) => {
+    texto = limpiar(texto, 400);
+    if (!texto) return;
+    if (Date.now() - (u.ultimaRafaga || 0) < 1000) return socket.emit('aviso', 'Espera un segundo.');
+    u.ultimaRafaga = Date.now();
+    for (let i = 0; i < 60; i++) mensajeSala(u.sala, { tipo: 'chat', de: publico(u), texto });
   });
   soloAdmin('admin:anuncio', (u, texto) => {
     texto = limpiar(texto, 300);

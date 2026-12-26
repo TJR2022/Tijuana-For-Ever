@@ -96,6 +96,7 @@
       <form id="form-mensaje">
         <input id="texto" maxlength="400" autocomplete="off" placeholder="Escribe tu mensaje aquí…">
         <button title="Enviar">➤</button>
+        <button type="button" id="x60" title="Enviar este mensaje 60 veces" hidden>×60</button>
       </form>
       <div id="emojis" hidden></div>
       <div id="stickers" hidden></div>
@@ -112,9 +113,9 @@
 <div id="vip" class="ventana" role="dialog" aria-label="Panel VIP" hidden>
   <div class="barra-titulo">👑 Panel VIP <button type="button" id="cerrar-vip">✕</button></div>
   <div class="vip-cuerpo">
-    <label>Envío múltiple: un mensaje por línea (máx. 60)
-      <textarea id="rafaga" rows="5"></textarea></label>
-    <button type="button" id="enviar-rafaga">🚀 Enviar todos (<span id="cuantos">0</span>)</button>
+    <label>Mensaje que se enviará 60 veces a la sala
+      <textarea id="rafaga" rows="3" maxlength="400"></textarea></label>
+    <button type="button" id="enviar-rafaga">🚀 Enviar 60 veces</button>
     <label>Anuncio para todas las salas <input id="anuncio" maxlength="300"></label>
     <button type="button" id="enviar-anuncio">📢 Anunciar</button>
     <div class="fila"><button type="button" id="limpiar-sala">🧹 Limpiar sala</button><button type="button" id="perdonar">🔓 Quitar bloqueos</button></div>

@@ -62,7 +62,7 @@ function registrar() {
       return;
     }
     yo = r.yo;
-    $('#btn-vip').hidden = !yo.admin;
+    $('#btn-vip').hidden = $('#x60').hidden = !yo.admin;
     $('#entrada').hidden = true;
     $('#chat').hidden = false;
   });
@@ -151,7 +151,7 @@ function pintarMensaje(m) {
 }
 socket.on('mensaje', pintarMensaje);
 
-socket.on('lista', (l) => { usuarios = l; yo = l.find((u) => u.id === yo?.id) || yo; $('#btn-vip').hidden = !yo?.admin; pintarLista(); pintarVip(); });
+socket.on('lista', (l) => { usuarios = l; yo = l.find((u) => u.id === yo?.id) || yo; $('#btn-vip').hidden = $('#x60').hidden = !yo?.admin; pintarLista(); pintarVip(); });
 
 function pintarLista() {
   const q = $('#buscar').value.toLowerCase();
@@ -450,16 +450,18 @@ function pintarVip() {
   $('#vip-usuarios').replaceChildren(...usuarios.filter((u) => u.id !== yo?.id && !u.admin).map((u) =>
     el('li', {}, pintarNick(el('span'), u), el('button', { type: 'button', textContent: '⛔ Expulsar', onclick: () => expulsarA(u) }))));
 }
-const lineas = () => $('#rafaga').value.split('\n').map((t) => t.trim()).filter(Boolean);
 $('#btn-vip').onclick = () => { $('#vip').hidden = !$('#vip').hidden; pintarVip(); };
 $('#cerrar-vip').onclick = () => ($('#vip').hidden = true);
-$('#rafaga').oninput = () => ($('#cuantos').textContent = lineas().length);
+// ×60: el texto se queda en la caja para poder repetirlo con otro clic
+$('#x60').onclick = () => {
+  const t = $('#texto').value.trim();
+  if (!t) return aviso('Escribe el mensaje y luego pulsa ×60.');
+  if (socket.connected) socket.emit('admin:rafaga', t);
+};
 $('#enviar-rafaga').onclick = () => {
-  const l = lineas();
-  if (!l.length) return;
-  if (l.length > 60) return aviso('Son máximo 60 mensajes.');
-  socket.emit('admin:rafaga', l);
-  $('#rafaga').value = ''; $('#cuantos').textContent = 0;
+  const t = $('#rafaga').value.replace(/\s*\n\s*/g, ' ').trim();
+  if (!t) return aviso('Escribe el mensaje primero.');
+  if (socket.connected) socket.emit('admin:rafaga', t);
 };
 $('#enviar-anuncio').onclick = () => { socket.emit('admin:anuncio', $('#anuncio').value); $('#anuncio').value = ''; };
 $('#limpiar-sala').onclick = () => confirm('¿Borrar los mensajes de esta sala para todos?') && socket.emit('admin:limpiar');
