@@ -151,3 +151,19 @@ body.claro [role=switch]:checked{background:#1e90ff}
   .privado:not(.mini) .caja{height:30dvh}
 }
 @media(prefers-reduced-motion:reduce){.zumbar,.privado.nuevo .barra-titulo,#herramientas .grabando{animation:none}}
+
+summary{cursor:pointer;font-weight:bold;color:var(--oro)}
+#acceso-vip>:not(summary){margin-top:8px}
+#estilos{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+#muestra{font-size:20px;font-weight:bold;text-align:center;min-height:1.4em}
+.msnplus{font-weight:bold;text-shadow:0 0 3px #000,0 0 6px #000}
+#vip{position:fixed;top:90px;left:50%;transform:translateX(-50%);width:min(420px,95vw);max-height:80dvh;display:flex;flex-direction:column;z-index:18;border-color:var(--oro)}
+#vip .barra-titulo{background:linear-gradient(90deg,#8a5a00,#d99a00)}
+#vip .barra-titulo button{margin-left:auto;padding:0 8px}
+.vip-cuerpo{display:flex;flex-direction:column;gap:8px;padding:10px;overflow-y:auto}
+textarea{font:inherit;color:inherit;background:#081244;border:1px solid var(--borde);border-radius:10px;padding:8px;resize:vertical}
+body.claro textarea{background:#eef4ff}
+#vip-usuarios{list-style:none}
+#vip-usuarios li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0}
+#menu{position:fixed;z-index:30;display:flex;flex-direction:column;gap:5px;padding:8px;min-width:200px;background:#07103a}
+body.claro #menu{background:#fff}

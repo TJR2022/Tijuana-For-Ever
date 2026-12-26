@@ -62,6 +62,7 @@ function registrar() {
       return;
     }
     yo = r.yo;
+    $('#btn-vip').hidden = !yo.admin;
     $('#entrada').hidden = true;
     $('#chat').hidden = false;
   });
@@ -70,7 +71,8 @@ function registrar() {
 $('#form-entrada').onsubmit = (e) => {
   e.preventDefault();
   $('#error').textContent = '';
-  datos = { nick: $('#nick').value, edad: $('#edad').value, sexo: $('#sexo').value, color, avatar };
+  datos = { nick: $('#nick').value, edad: $('#edad').value, sexo: $('#sexo').value, color, avatar,
+    clave: $('#acceso-vip').open ? $('#clave').value : '', degradado: $('#degradado').value };
   registrar();
 };
 
@@ -127,8 +129,9 @@ function pintarMensaje(m) {
   if (m.tipo === 'sistema') {
     linea.append(el('time', { textContent: hora(m.hora) }), ' ' + m.texto);
   } else {
-    const nick = el('button', { type: 'button', className: 'nick', textContent: m.de.nick + (m.de.admin ? ' 👑' : '') });
-    nick.style.color = m.de.color;
+    const nick = el('button', { type: 'button', className: 'nick' });
+    pintarNick(nick, m.de, m.de.admin ? ' 👑' : '');
+    nick.oncontextmenu = (e) => menuAdmin(e, m.de);
     nick.onclick = () => { if (m.de.id !== yo?.id) abrirPrivado(m.de); };
     const cuerpo = m.tipo === 'chat' ? el('div', { textContent: m.texto }) : contenido(m);
     linea.append(el('span', { className: 'avatar', textContent: m.de.avatar }),
@@ -148,21 +151,22 @@ function pintarMensaje(m) {
 }
 socket.on('mensaje', pintarMensaje);
 
-socket.on('lista', (l) => { usuarios = l; pintarLista(); });
+socket.on('lista', (l) => { usuarios = l; yo = l.find((u) => u.id === yo?.id) || yo; $('#btn-vip').hidden = !yo?.admin; pintarLista(); pintarVip(); });
 
 function pintarLista() {
   const q = $('#buscar').value.toLowerCase();
   $('#total').textContent = usuarios.length;
   const orden = [...usuarios].sort((a, b) => a.nick.localeCompare(b.nick, 'es'));
   $('#lista').replaceChildren(...orden.filter((u) => u.nick.toLowerCase().includes(q)).map((u) => {
-    const nom = el('span', { className: 'nom', textContent: u.nick + (u.admin ? ' 👑' : '') + (u.id === yo?.id ? ' (tú)' : '') });
-    nom.style.color = u.color;
+    const nom = el('span', { className: 'nom', textContent: '' });
+    pintarNick(nom, u, (u.admin ? ' 👑' : '') + (u.id === yo?.id ? ' (tú)' : ''));
     const b = el('button', { type: 'button' }, el('span', { className: 'avatar', textContent: u.avatar }), el('i', { className: 'punto' }), nom, el('span', { className: 'edad', textContent: u.edad }));
     b.onclick = () => {
       if (u.id === yo?.id) return;
       $('#panel').classList.remove('abierto');
       abrirPrivado(u);
     };
+    b.oncontextmenu = (e) => menuAdmin(e, u);
     return el('li', {}, b);
   }));
 }
@@ -376,3 +380,88 @@ const estado = (ok) => {
 };
 socket.on('connect', () => estado(true));
 socket.on('disconnect', () => estado(false));
+
+/* ---------- VIP: nick tipo MSN Plus ---------- */
+const PALETAS = {
+  arcoiris: ['#ff4d4d', '#ffa53b', '#ffe93b', '#4dff88', '#22e6ff', '#7aa2ff', '#e070ff'],
+  fuego: ['#ffe93b', '#ffa53b', '#ff6a2b', '#ff3b3b'],
+  mar: ['#8ffcff', '#22c8ff', '#4d8dff', '#22e6c8'],
+  neon: ['#ff4fd8', '#b98cff', '#22e6ff'],
+  mexico: ['#3ddc6a', '#ffffff', '#ff4d5e'],
+  oro: ['#fff3a0', '#ffd93b', '#ffae00', '#ffd93b'],
+};
+const letras = (t) => Array.from(new Intl.Segmenter().segment(t), (x) => x.segment);
+
+function pintarNick(nodo, u, extra = '') {
+  const paleta = PALETAS[u.degradado];
+  if (!paleta) { nodo.textContent = u.nick + extra; nodo.style.color = u.color; return nodo; }
+  nodo.replaceChildren(...letras(u.nick).map((c, i) => {
+    const s = el('span', { textContent: c });
+    s.style.color = paleta[i % paleta.length];
+    return s;
+  }), extra);
+  nodo.classList.add('msnplus');
+  return nodo;
+}
+
+// Convierte A-Z y a-z a alfabetos Unicode
+const alfabeto = (A, a) => (t) => t.replace(/[A-Za-z]/g, (c) => String.fromCodePoint(c <= 'Z' ? A + c.charCodeAt(0) - 65 : a + c.charCodeAt(0) - 97));
+const ESTILOS = [
+  alfabeto(0x1d4d0, 0x1d4ea), alfabeto(0x1d56c, 0x1d586), alfabeto(0x1d5d4, 0x1d5ee),
+  alfabeto(0x24b6, 0x24d0), alfabeto(0xff21, 0xff41),
+  (t) => `★彡${t}彡★`, (t) => `꧁${t}꧂`, (t) => t,
+];
+let nickBase = '';
+const vistaNick = () => {
+  const m = $('#muestra');
+  m.className = '';
+  pintarNick(m, { nick: $('#nick').value, degradado: $('#degradado').value, color });
+};
+function pintarEstilos() {
+  $('#estilos').replaceChildren(...ESTILOS.map((f) => el('button', {
+    type: 'button', textContent: f(nickBase || 'Jaime'),
+    onclick: () => { $('#nick').value = f(nickBase || 'Jaime'); vistaNick(); },
+  })));
+}
+$('#nick').oninput = () => { nickBase = $('#nick').value.normalize('NFKC').replace(/[★彡꧁꧂]/g, ''); pintarEstilos(); vistaNick(); };
+$('#degradado').onchange = vistaNick;
+pintarEstilos();
+
+/* ---------- VIP: moderación y panel ---------- */
+function expulsarA(u) {
+  if (confirm(`¿Expulsar a ${u.nick} por 30 minutos?`)) socket.emit('admin:expulsar', u.id);
+}
+function menuAdmin(e, u) {
+  if (!yo?.admin || u.id === yo.id) return;
+  e.preventDefault();
+  const menu = $('#menu');
+  const opcion = (textContent, accion) => el('button', { type: 'button', textContent, onclick: () => { menu.hidden = true; accion(); } });
+  menu.replaceChildren(el('b', { textContent: u.nick }),
+    opcion('⛔ Expulsar de la sala', () => expulsarA(u)),
+    opcion('🔒 Mensaje privado', () => abrirPrivado(u)));
+  menu.hidden = false;
+  menu.style.left = Math.max(4, Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = Math.max(4, Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)) + 'px';
+}
+document.addEventListener('click', (e) => { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#menu').hidden = $('#vip').hidden = true; });
+
+function pintarVip() {
+  $('#vip-usuarios').replaceChildren(...usuarios.filter((u) => u.id !== yo?.id && !u.admin).map((u) =>
+    el('li', {}, pintarNick(el('span'), u), el('button', { type: 'button', textContent: '⛔ Expulsar', onclick: () => expulsarA(u) }))));
+}
+const lineas = () => $('#rafaga').value.split('\n').map((t) => t.trim()).filter(Boolean);
+$('#btn-vip').onclick = () => { $('#vip').hidden = !$('#vip').hidden; pintarVip(); };
+$('#cerrar-vip').onclick = () => ($('#vip').hidden = true);
+$('#rafaga').oninput = () => ($('#cuantos').textContent = lineas().length);
+$('#enviar-rafaga').onclick = () => {
+  const l = lineas();
+  if (!l.length) return;
+  if (l.length > 60) return aviso('Son máximo 60 mensajes.');
+  socket.emit('admin:rafaga', l);
+  $('#rafaga').value = ''; $('#cuantos').textContent = 0;
+};
+$('#enviar-anuncio').onclick = () => { socket.emit('admin:anuncio', $('#anuncio').value); $('#anuncio').value = ''; };
+$('#limpiar-sala').onclick = () => confirm('¿Borrar los mensajes de esta sala para todos?') && socket.emit('admin:limpiar');
+$('#perdonar').onclick = () => socket.emit('admin:perdonar');
+socket.on('limpiar', () => $('#mensajes').replaceChildren());

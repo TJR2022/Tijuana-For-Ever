@@ -17,7 +17,7 @@
       <p><b id="conectados">0</b> en línea ahora</p>
     </div>
     <label>Tu nick
-      <input id="nick" maxlength="18" minlength="3" required autocomplete="off" placeholder="Ej. Güerita_664">
+      <input id="nick" maxlength="48" minlength="3" required autocomplete="off" placeholder="Ej. Güerita_664">
     </label>
     <div class="fila">
       <label>Edad <input id="edad" type="number" min="18" max="99" required></label>
@@ -27,6 +27,15 @@
     </div>
     <div>Tu avatar <div id="avatares"></div></div>
     <div>Color de tu nick <div id="colores"></div></div>
+    <details id="acceso-vip">
+      <summary>👑 Acceso VIP administrador</summary>
+      <label>Clave <input type="password" id="clave" autocomplete="current-password"></label>
+      <div>Estilo de tu nick (toca uno)<div id="estilos"></div></div>
+      <label>Colores <select id="degradado">
+        <option value="arcoiris">🌈 Arcoíris</option><option value="fuego">🔥 Fuego</option><option value="mar">🌊 Mar</option>
+        <option value="neon">💜 Neón</option><option value="mexico">🇲🇽 México</option><option value="oro">👑 Oro</option></select></label>
+      <div id="muestra"></div>
+    </details>
     <p id="error" role="alert"></p>
     <button class="grande">¡Entrar a la sala!</button>
     <small>Solo mayores de 18. Respeta a los demás y no compartas datos personales.</small>
@@ -40,6 +49,7 @@
       <h1>👑 Tijuana For Ever <em>Chat Room</em></h1>
       <p>Amigos • Buena Vibra • Sin Fronteras</p>
     </div>
+    <button id="btn-vip" class="pildora" hidden>👑 VIP</button>
     <button id="btn-detalles" class="pildora">Detalles ▾</button>
     <button id="ver-lista" class="pildora">👥 <b id="en-linea">0</b></button>
     <div id="detalles" class="neon" hidden>
@@ -98,6 +108,21 @@
     <span id="reloj"></span>
   </footer>
 </div>
+
+<div id="vip" class="ventana" role="dialog" aria-label="Panel VIP" hidden>
+  <div class="barra-titulo">👑 Panel VIP <button type="button" id="cerrar-vip">✕</button></div>
+  <div class="vip-cuerpo">
+    <label>Envío múltiple: un mensaje por línea (máx. 60)
+      <textarea id="rafaga" rows="5"></textarea></label>
+    <button type="button" id="enviar-rafaga">🚀 Enviar todos (<span id="cuantos">0</span>)</button>
+    <label>Anuncio para todas las salas <input id="anuncio" maxlength="300"></label>
+    <button type="button" id="enviar-anuncio">📢 Anunciar</button>
+    <div class="fila"><button type="button" id="limpiar-sala">🧹 Limpiar sala</button><button type="button" id="perdonar">🔓 Quitar bloqueos</button></div>
+    <b>Usuarios de la sala</b>
+    <ul id="vip-usuarios"></ul>
+  </div>
+</div>
+<div id="menu" class="neon" hidden></div>
 
 <div id="privados"></div>
 <div id="aviso" role="status" hidden></div>

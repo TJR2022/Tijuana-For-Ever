@@ -20,6 +20,9 @@ Usa HTTPS y una sola instancia (las salas viven en memoria).
 - Arte del skin: `public/img/fondo.jpg` y `logo.jpg` (cámbialos por versiones de mayor resolución con el mismo nombre).
 - Imagen, GIF, audio (30 s), video y PDF: hasta 2 MB, solo en la sala, no se guardan. No hay filtro de contenido: modera la sala.
 
+## Administrador VIP
+En la pantalla de entrada abre "Acceso VIP administrador" y escribe tu ADMIN_KEY. Clic derecho en un usuario para expulsarlo; botón 👑 VIP para envío múltiple, anuncios, limpiar sala y quitar bloqueos.
+
 ## Para personalizar
 - Preguntas de trivia y nombre de la sala: `server.js`.
 - Colores y diseño: `public/estilo.css`. Emojis y botones rápidos: `public/app.js`, `public/index.html`.

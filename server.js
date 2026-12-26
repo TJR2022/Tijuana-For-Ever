@@ -45,7 +45,7 @@ const TRIVIA = [
 ];
 
 const limpiar = (t, max) => String(t ?? '').replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E]/g, '').trim().slice(0, max);
-const normal = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!.]/g, '').trim();
+const normal = (t) => t.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!.]/g, '').trim();
 const canal = (n) => `sala-${n}`;
 const nombreSala = (n) => (n === 1 ? NOMBRE : `${NOMBRE} ${n}`);
 
@@ -58,7 +58,28 @@ function salaConLugar() {
   }
 }
 
-const publico = (u) => ({ id: u.id, nick: u.nick, edad: u.edad, sexo: u.sexo, color: u.color, avatar: u.avatar, admin: u.admin });
+const publico = (u) => ({ id: u.id, nick: u.nick, edad: u.edad, sexo: u.sexo, color: u.color, avatar: u.avatar, admin: u.admin, degradado: u.degradado });
+const DEGRADADOS = ['arcoiris', 'fuego', 'mar', 'neon', 'mexico', 'oro'];
+const fallos = new Map();    // ip -> intentos de clave fallidos
+
+// Máximo 5 claves equivocadas por conexión cada 10 minutos
+function claveCorrecta(ip, clave) {
+  const ahora = Date.now();
+  const f = (fallos.get(ip) || []).filter((t) => ahora - t < 600000);
+  const ok = f.length < 5 && !!ADMIN_KEY && clave === ADMIN_KEY;
+  if (!ok) f.push(ahora);
+  fallos.set(ip, f);
+  return ok;
+}
+
+function expulsar(admin, meta) {
+  if (!meta || meta.admin) return;
+  vetados.set(meta.ip, Date.now() + 30 * 60 * 1000);
+  const s = io.sockets.sockets.get(meta.id);
+  if (meta.sala) sistema(meta.sala, `⛔ ${meta.nick} fue expulsado por el administrador.`);
+  s?.emit('expulsado');
+  s?.disconnect(true);
+}
 const lista = (n) => [...(salas.get(n)?.usuarios ?? [])].map((id) => publico(usuarios.get(id)));
 
 function avisarSalas() {
@@ -111,7 +132,7 @@ function salir(socket) {
 function permitido(u) {
   const ahora = Date.now();
   u.marcas = u.marcas.filter((t) => ahora - t < 5000);
-  if (u.marcas.length >= 6) return false;
+  if (u.marcas.length >= (u.admin ? 60 : 6)) return false;
   u.marcas.push(ahora);
   return true;
 }
@@ -135,8 +156,16 @@ io.on('connection', (socket) => {
 
   socket.on('registrar', (datos, responder) => {
     if (typeof responder !== 'function' || usuarios.has(socket.id)) return;
-    if ((vetados.get(ip) || 0) > Date.now()) return responder({ error: 'Fuiste expulsado. Intenta más tarde.' });
-    const nick = limpiar(datos?.nick, 18).replace(/\s+/g, '_');
+    let admin = false;
+    if (datos?.clave) {
+      admin = claveCorrecta(ip, datos.clave);
+      if (!admin) return responder({ error: 'Clave de administrador incorrecta.' });
+    }
+    if (!admin && (vetados.get(ip) || 0) > Date.now()) return responder({ error: 'Fuiste expulsado. Intenta más tarde.' });
+    let nick = limpiar(datos?.nick, 100).replace(/\s+/g, '_');
+    if (!admin) nick = nick.replace(/[👑⭐]/gu, '');   // nadie más puede fingir la corona
+    nick = [...nick].slice(0, 24).join('');
+    if (nick.startsWith('/')) return responder({ error: 'El nick no puede empezar con /.' });
     const edad = Number(datos?.edad);
     if (nick.length < 3) return responder({ error: 'El nick necesita al menos 3 caracteres.' });
     if (!Number.isInteger(edad) || edad < 18 || edad > 99) return responder({ error: 'La sala es solo para mayores de 18.' });
@@ -149,7 +178,8 @@ io.on('connection', (socket) => {
       sexo: ['H', 'M', 'X'].includes(datos.sexo) ? datos.sexo : 'X',
       color: COLORES.includes(datos.color) ? datos.color : COLORES[1],
       avatar: AVATARES.includes(datos.avatar) ? datos.avatar : AVATARES[0],
-      admin: false, sala: null, marcas: [], ip,
+      admin, sala: null, marcas: [], ip,
+      degradado: admin && DEGRADADOS.includes(datos.degradado) ? datos.degradado : null,
     };
     usuarios.set(socket.id, u);
     responder({ ok: true, yo: publico(u) });
@@ -160,7 +190,7 @@ io.on('connection', (socket) => {
     const u = usuarios.get(socket.id);
     const s = salas.get(n);
     if (!u || !s || u.sala === n) return;
-    if (s.usuarios.size >= CUPO) return socket.emit('aviso', 'Esa sala está llena.');
+    if (s.usuarios.size >= CUPO && !u.admin) return socket.emit('aviso', 'Esa sala está llena.');
     if (!permitido(u)) return socket.emit('aviso', 'Más despacio 🙂');
     salir(socket);
     if (!salas.has(n)) salas.set(n, s);
@@ -178,16 +208,14 @@ io.on('connection', (socket) => {
       const arg = resto.join(' ');
       if (cmd === '/trivia') return iniciarTrivia(u.sala);
       if (cmd === '/admin') {
-        u.admin = !!ADMIN_KEY && arg === ADMIN_KEY;
+        u.admin = claveCorrecta(ip, arg);
         io.to(canal(u.sala)).emit('lista', lista(u.sala));
         return socket.emit('aviso', u.admin ? 'Ahora eres moderador.' : 'Clave incorrecta.');
       }
       if (cmd === '/expulsar' && u.admin) {
         const meta = [...usuarios.values()].find((x) => normal(x.nick) === normal(arg));
         if (!meta) return socket.emit('aviso', 'No encontré ese nick.');
-        vetados.set(meta.ip, Date.now() + 30 * 60 * 1000);
-        io.sockets.sockets.get(meta.id)?.emit('expulsado');
-        return io.sockets.sockets.get(meta.id)?.disconnect(true);
+        return expulsar(u, meta);
       }
       return socket.emit('aviso', 'Comandos: /trivia');
     }
@@ -217,7 +245,7 @@ io.on('connection', (socket) => {
     if (!Buffer.isBuffer(datos) || datos.length > 2 * 1024 * 1024 || !Object.hasOwn(TIPOS, mime) || !TIPOS[mime](datos)) {
       return responder({ error: 'Archivo no permitido o mayor de 2 MB.' });
     }
-    if (Date.now() - (u.ultimoArchivo || 0) < 10000) return responder({ error: 'Espera 10 segundos entre archivos.' });
+    if (!u.admin && Date.now() - (u.ultimoArchivo || 0) < 10000) return responder({ error: 'Espera 10 segundos entre archivos.' });
     u.ultimoArchivo = Date.now();
     mensajeSala(u.sala, { tipo: 'media', de: publico(u), mime, datos });
     responder({ ok: true });
@@ -239,10 +267,34 @@ io.on('connection', (socket) => {
   socket.on('zumbido', (para) => {
     const u = usuarios.get(socket.id);
     if (!u || !usuarios.has(para) || para === u.id) return;
-    if (Date.now() - (u.ultimoZumbido || 0) < 10000) return socket.emit('aviso', 'Espera 10 segundos para otro zumbido.');
+    if (!u.admin && Date.now() - (u.ultimoZumbido || 0) < 10000) return socket.emit('aviso', 'Espera 10 segundos para otro zumbido.');
     u.ultimoZumbido = Date.now();
     io.to(para).emit('zumbido', publico(u));
   });
+
+  // Funciones exclusivas del administrador (el permiso se revisa en el servidor)
+  const soloAdmin = (evento, accion) => socket.on(evento, (dato) => {
+    const u = usuarios.get(socket.id);
+    if (u?.admin && u.sala) accion(u, dato);
+  });
+  soloAdmin('admin:expulsar', (u, id) => expulsar(u, usuarios.get(id)));
+  soloAdmin('admin:rafaga', (u, lineas) => {
+    if (!Array.isArray(lineas)) return;
+    const textos = lineas.slice(0, 60).map((t) => limpiar(t, 400)).filter(Boolean);
+    const ahora = Date.now();
+    u.rafagas = (u.rafagas || []).filter((t) => ahora - t < 5000);
+    if (u.rafagas.length + textos.length > 60) return socket.emit('aviso', 'Máximo 60 mensajes cada 5 segundos.');
+    textos.forEach((texto) => { u.rafagas.push(ahora); mensajeSala(u.sala, { tipo: 'chat', de: publico(u), texto }); });
+  });
+  soloAdmin('admin:anuncio', (u, texto) => {
+    texto = limpiar(texto, 300);
+    if (texto) salas.forEach((_, n) => sistema(n, `📢 ANUNCIO: ${texto}`));
+  });
+  soloAdmin('admin:limpiar', (u) => {
+    salas.get(u.sala).historial = [];
+    io.to(canal(u.sala)).emit('limpiar');
+  });
+  soloAdmin('admin:perdonar', () => { vetados.clear(); socket.emit('aviso', 'Se quitaron todos los bloqueos.'); });
 
   socket.on('disconnect', () => {
     salir(socket);

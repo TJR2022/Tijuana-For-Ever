@@ -42,6 +42,23 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.deepStrictEqual(recibidos, ['media', 'sticker']);
   console.log('OK  archivos y stickers llegan; se rechazan tipos falsos');
 
+  if (process.env.ADMIN_KEY) {
+    const jefe = io(URL, { forceNew: true });
+    let n = 0, fuera = false; jefe.on('mensaje', (m) => m.tipo === 'chat' && n++);
+    const j = await new Promise((ok) => jefe.emit('registrar', { nick: '𝓙𝓪𝓲𝓶𝓮', edad: 40, clave: process.env.ADMIN_KEY, degradado: 'arcoiris' }, ok));
+    assert(j.ok && j.yo.admin && j.yo.degradado === 'arcoiris');
+    await espera(200);
+    gente[1].s.emit('admin:expulsar', j.yo.id);
+    gente[5].s.on('expulsado', () => (fuera = true));
+    jefe.emit('cambiar-sala', 2); await espera(200);
+    n = 0; jefe.emit('admin:rafaga', Array.from({ length: 70 }, (_, i) => 'm' + i)); await espera(500);
+    assert.strictEqual(n, 60);
+    jefe.emit('admin:expulsar', gente[5].yo.id); await espera(300);
+    assert(fuera && jefe.connected);
+    console.log('OK  admin entra con corona, manda 60 y expulsa; un usuario normal no puede');
+    jefe.close(); await espera(200);
+  }
+
   gente[30].s.close(); await espera(300);
   assert.strictEqual(gente[0].salas.length, 1);
   console.log('OK  la sala extra se cierra al quedar vacía');
