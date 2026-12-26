@@ -25,5 +25,14 @@
     "precio": 35,
     "hasta": "2027-01-01",
     "imagen": "/anuncios/a1798308586735.jpg"
+  },
+  {
+    "id": "a1798308676008",
+    "titulo": "Regateo Tijuana",
+    "enlace": "",
+    "plan": "semana",
+    "precio": 35,
+    "hasta": "2027-01-01",
+    "imagen": "/anuncios/a1798308676008.jpg"
   }
 ]
