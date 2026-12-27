@@ -46,3 +46,8 @@ La imagen va en `public/img` (recomendado 1000 x 120 px). El anuncio se oculta s
 Semana $35 MXN, mes (30 días) $135 MXN (precios en `anuncios.js`). El cobro se hace por fuera.
 Para que no se borren al reiniciar, agrega en Render la variable `GITHUB_TOKEN` (token fine-grained, solo este repositorio, permiso Contents: Read and write).
 Se guardan en la rama `anuncios`. `GITHUB_REPO` cambia el repositorio.
+
+## Perfiles (etapa 1)
+1. Crea un proyecto en supabase.com y ejecuta `supabase.sql` en su SQL Editor.
+2. En Render agrega `SUPABASE_URL` (Project URL) y `SUPABASE_KEY` (clave **secret**, nunca la publiques).
+Sin esas variables, en Render los perfiles quedan desactivados; en tu computadora se guardan en `datos/`.

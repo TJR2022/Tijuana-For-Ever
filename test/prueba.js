@@ -42,6 +42,22 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.deepStrictEqual(recibidos, ['media', 'sticker']);
   console.log('OK  archivos y stickers llegan; se rechazan tipos falsos');
 
+  const cuenta = (datos) => new Promise((ok) => { const c = io(URL, { forceNew: true }); c.emit('registrar', datos, (r) => ok({ c, r })); });
+  const nombre = 'socio' + Date.now() % 100000;
+  const a1 = await cuenta({ nick: nombre, edad: 30, cuenta: { modo: 'crear', password: 'secreta123' } });
+  assert(a1.r.ok && a1.r.token, a1.r.error);
+  const g = await new Promise((ok) => a1.c.emit('perfil:guardar', { bio: 'Hola desde Playas', ciudad: 'Tijuana', foto: Buffer.from([0xff, 0xd8, 0xff, 0x00]) }, ok));
+  assert.strictEqual(g.perfil.bio, 'Hola desde Playas');
+  assert((await fetch(URL + g.perfil.foto)).ok);
+  assert((await new Promise((ok) => gente[2].s.emit('perfil:moderar', { clave: nombre, accion: 'suspender' }, ok))).error);
+  a1.c.close(); await espera(300);
+  assert((await cuenta({ nick: nombre.toUpperCase(), edad: 30 })).r.error.includes('registrado'));
+  assert((await cuenta({ nick: nombre, edad: 30, cuenta: { modo: 'entrar', password: 'mala12345' } })).r.error);
+  const a2 = await cuenta({ token: a1.r.token, edad: 30 }); assert(a2.r.ok, a2.r.error);
+  await new Promise((ok) => a2.c.emit('perfil:borrar', {}, ok)); await espera(800);
+  assert((await cuenta({ token: a1.r.token, edad: 30 })).r.error);
+  console.log('OK  perfiles: crear, foto, nick protegido, sesión y borrado');
+
   if (process.env.ADMIN_KEY) {
     const jefe = io(URL, { forceNew: true });
     let n = 0, fuera = false; jefe.on('mensaje', (m) => m.tipo === 'chat' && n++);
@@ -68,6 +84,10 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const html = await (await fetch(URL)).text();
   assert(html.includes('/img/compartir.jpg') && !html.includes('__URL__'));
   console.log('OK  filtro de groserías, reporte y vista previa');
+
+  const reglas = await fetch(URL + '/reglas.html');
+  assert(reglas.ok && (await reglas.text()).includes('ARCO'));
+  console.log('OK  reglas y aviso de privacidad publicados');
 
   gente[30].s.close(); await espera(300);
   assert.strictEqual(gente[0].salas.length, 1);

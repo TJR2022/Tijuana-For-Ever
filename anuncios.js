@@ -11,6 +11,8 @@ const RAMA = 'anuncios';
 const LOCAL = process.env.DATOS || path.join(__dirname, 'datos');
 
 let lista = [];
+let cifras = { visitas: {}, banners: {} };
+let pendiente = false;
 let listo = false;
 const imagenes = new Map();   // id -> Buffer
 
@@ -66,6 +68,8 @@ async function cargar() {
     if (img) imagenes.set(a.id, img);
   }
   lista = guardados;
+  const previas = await leer('estadisticas.json');
+  if (previas) cifras = JSON.parse(previas);
   listo = true;
 }
 
@@ -96,9 +100,33 @@ const quitar = (id) => enOrden(async () => {
   imagenes.delete(id);
 });
 
+// Estadísticas: se acumulan en memoria y se guardan cada 10 minutos
+const hoy = () => fecha(0);
+const visita = () => enOrden(() => {
+  cifras.visitas[hoy()] = (cifras.visitas[hoy()] || 0) + 1;
+  Object.keys(cifras.visitas).sort().slice(0, -60).forEach((d) => delete cifras.visitas[d]);
+  pendiente = true;
+});
+const contar = (id, tipo) => enOrden(() => {
+  if (!lista.some((a) => a.id === id)) return;
+  const b = (cifras.banners[id] ||= { vistas: 0, clics: 0 });
+  b[tipo]++;
+  pendiente = true;
+});
+const guardarCifras = () => enOrden(async () => {
+  if (!pendiente) return;
+  await guardar('estadisticas.json', Buffer.from(JSON.stringify(cifras)));
+  pendiente = false;
+});
+function resumen() {
+  const suma = (dias) => Array.from({ length: dias }, (_, i) => cifras.visitas[fecha(-i)] || 0).reduce((x, y) => x + y, 0);
+  return { hoy: suma(1), semana: suma(7), mes: suma(30) };
+}
+
 module.exports = {
+  visita, contar, guardarCifras, resumen,
   PLANES, agregar, quitar,
-  todos: () => lista.map((a) => ({ ...a, vencido: a.hasta < fecha(0) })),
+  todos: () => lista.map((a) => ({ ...a, ...(cifras.banners[a.id] || { vistas: 0, clics: 0 }), vencido: a.hasta < fecha(0) })),
   vigentes: () => lista.filter((a) => a.hasta >= fecha(0)),
   imagen: (id) => imagenes.get(id),
   permanente: () => !!TOKEN,

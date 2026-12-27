@@ -62,6 +62,7 @@ function registrar() {
       return;
     }
     yo = r.yo;
+    sesionIniciada(r.token);
     $('#btn-vip').hidden = $('#x60').hidden = !yo.admin;
     $('#entrada').hidden = true;
     $('#chat').hidden = false;
@@ -72,7 +73,7 @@ $('#form-entrada').onsubmit = (e) => {
   e.preventDefault();
   $('#error').textContent = '';
   datos = { nick: $('#nick').value, edad: $('#edad').value, sexo: $('#sexo').value, color, avatar,
-    clave: $('#acceso-vip').open ? $('#clave').value : '', degradado: $('#degradado').value };
+    clave: $('#acceso-vip').open ? $('#clave').value : '', degradado: $('#degradado').value, ...datosDeCuenta() };
   registrar();
 };
 
@@ -134,7 +135,7 @@ function pintarMensaje(m) {
     nick.oncontextmenu = (e) => menuAdmin(e, m.de);
     nick.onclick = () => { if (m.de.id !== yo?.id) abrirPrivado(m.de); };
     const cuerpo = m.tipo === 'chat' ? el('div', { textContent: m.texto }) : contenido(m);
-    linea.append(el('span', { className: 'avatar', textContent: m.de.avatar }),
+    linea.append(avatarDe(m.de),
       el('div', { className: 'globo' }, el('div', {}, nick, el('time', { textContent: hora(m.hora) })), cuerpo));
     if (yo && m.de.id !== yo.id && m.tipo === 'chat' && m.texto.toLowerCase().includes(yo.nick.toLowerCase())) {
       linea.classList.add('mencion');
@@ -159,8 +160,8 @@ function pintarLista() {
   const orden = [...usuarios].sort((a, b) => a.nick.localeCompare(b.nick, 'es'));
   $('#lista').replaceChildren(...orden.filter((u) => u.nick.toLowerCase().includes(q)).map((u) => {
     const nom = el('span', { className: 'nom', textContent: '' });
-    pintarNick(nom, u, (u.admin ? ' 👑' : '') + (u.id === yo?.id ? ' (tú)' : ''));
-    const b = el('button', { type: 'button' }, el('span', { className: 'avatar', textContent: u.avatar }), el('i', { className: 'punto' }), nom, el('span', { className: 'edad', textContent: u.edad }));
+    pintarNick(nom, u, (u.cuenta ? ' ✔' : '') + (u.admin ? ' 👑' : '') + (u.id === yo?.id ? ' (tú)' : ''));
+    const b = el('button', { type: 'button' }, avatarDe(u), el('i', { className: 'punto' }), nom, el('span', { className: 'edad', textContent: u.edad }));
     b.onclick = () => {
       if (u.id === yo?.id) return;
       $('#panel').classList.remove('abierto');
@@ -203,6 +204,7 @@ function abrirPrivado(u, enfocar = true) {
       el('button', { type: 'button', textContent, title, onclick: (e) => { e.stopPropagation(); accion(); } });
     barra.append(
       boton('📳', 'Zumbido', () => socket.emit('zumbido', u.id)),
+      ...(u.cuenta ? [boton('👤', 'Ver perfil', () => verPerfil(u.cuenta))] : []),
       boton('🚩', 'Reportar', () => reportar(u)),
       boton('🚫', 'Ignorar', () => {
         ignorados.add(u.nick);
@@ -440,6 +442,7 @@ function menuAdmin(e, u) {
   menu.replaceChildren(el('b', { textContent: u.nick }),
     opcion('🔒 Mensaje privado', () => abrirPrivado(u)),
     opcion('🚩 Reportar', () => reportar(u)));
+  if (u.cuenta) menu.prepend(menu.firstChild, opcion('👤 Ver perfil', () => verPerfil(u.cuenta)));
   if (yo?.admin) menu.append(opcion('⛔ Expulsar de la sala', () => expulsarA(u)));
   menu.hidden = false;
   menu.style.left = Math.max(4, Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
@@ -519,9 +522,10 @@ $('#banner-foto').onchange = async () => {
 
 function pintarBanners(r) {
   if (r.error) return aviso(r.error);
+  $('#estadisticas').textContent = `Entradas a la sala: hoy ${r.visitas.hoy} · 7 días ${r.visitas.semana} · 30 días ${r.visitas.mes}`;
   $('#banner-nota').textContent = r.permanente ? 'Se guardan en tu GitHub.' : '⚠️ Falta GITHUB_TOKEN: los banners se borran si el servidor se reinicia.';
   $('#banner-lista').replaceChildren(...r.anuncios.map((a) => el('li', {},
-    el('span', { textContent: `${a.titulo} · $${a.precio} · ${a.vencido ? 'VENCIDO' : 'hasta ' + a.hasta}` }),
+    el('span', { textContent: `${a.titulo} · $${a.precio} · ${a.vencido ? 'VENCIDO' : 'hasta ' + a.hasta} · ${a.vistas} vistas · ${a.clics} clics` }),
     el('button', { type: 'button', textContent: '🗑️ Quitar', onclick: () => confirm(`¿Quitar el banner de ${a.titulo}?`) && socket.emit('admin:banner-quitar', a.id, pintarBanners) }))));
 }
 $('#btn-vip').addEventListener('click', () => yo?.admin && socket.emit('admin:banners', null, pintarBanners));

@@ -36,6 +36,14 @@
     </div>
     <div>Tu avatar <div id="avatares"></div></div>
     <div>Color de tu nick <div id="colores"></div></div>
+    <details id="acceso-cuenta">
+      <summary>👤 Mi perfil gratis (entrar o registrarme)</summary>
+      <div class="fila"><label class="opcion"><input type="radio" name="modo" value="entrar" checked> Ya tengo cuenta</label>
+        <label class="opcion"><input type="radio" name="modo" value="crear"> Soy nuevo</label></div>
+      <label>Contraseña (mínimo 8) <input type="password" id="password" maxlength="100" autocomplete="current-password"></label>
+      <small>Escribe arriba tu nick y tu edad. No hay recuperación de contraseña: guárdala. <a href="privacidad-perfiles.html" target="_blank">Privacidad de perfiles</a></small>
+    </details>
+    <p id="sesion" hidden></p>
     <details id="acceso-vip">
       <summary>👑 Acceso VIP administrador</summary>
       <label>Clave <input type="password" id="clave" autocomplete="current-password"></label>
@@ -47,7 +55,7 @@
     </details>
     <p id="error" role="alert"></p>
     <button class="grande">¡Entrar a la sala!</button>
-    <small>Solo mayores de 18. Respeta a los demás y no compartas datos personales.</small>
+    <small>Solo mayores de 18. Al entrar aceptas las <a href="reglas.html" target="_blank">reglas y el aviso de privacidad</a>.</small>
   </form>
 </div>
 
@@ -61,13 +69,14 @@
     </div>
     <div id="puntos"></div>
     </div>
+    <button id="btn-perfil" class="pildora" hidden>👤 Perfil</button>
     <button id="btn-vip" class="pildora" hidden>👑 VIP</button>
     <button id="btn-detalles" class="pildora">Detalles ▾</button>
     <button id="ver-lista" class="pildora">👥 <b id="en-linea">0</b></button>
     <div id="detalles" class="neon" hidden>
       <b>Salas abiertas</b>
       <nav id="salas" aria-label="Salas"></nav>
-      <p>Solo mayores de 18. Respeto ante todo: no compartas datos personales ni archivos de desconocidos.</p>
+      <p>Solo mayores de 18. Respeto ante todo: no compartas datos personales ni archivos de desconocidos. <a href="reglas.html" target="_blank">Reglas y privacidad</a></p>
     </div>
   </header>
 
@@ -131,6 +140,8 @@
     <label>Anuncio para todas las salas <input id="anuncio" maxlength="300"></label>
     <button type="button" id="enviar-anuncio">📢 Anunciar</button>
     <div class="fila"><button type="button" id="limpiar-sala">🧹 Limpiar sala</button><button type="button" id="perdonar">🔓 Quitar bloqueos</button></div>
+    <b>📊 Estadísticas</b>
+    <div id="estadisticas">Abre el panel para verlas</div>
     <b>🖼️ Banners rentados</b>
     <label>Foto del cliente <input type="file" id="banner-foto" accept="image/jpeg,image/png,image/webp"></label>
     <img id="banner-vista" alt="Vista previa" hidden>
@@ -147,6 +158,7 @@
   </div>
 </div>
 <div id="menu" class="neon" hidden></div>
+<div id="perfil" class="ventana" role="dialog" aria-label="Perfil" hidden></div>
 
 <div id="privados"></div>
 <div id="aviso" role="status" hidden></div>
@@ -154,5 +166,6 @@
 <script src="/socket.io/socket.io.js"></script>
 <script src="app.js"></script>
 <script src="banners.js"></script>
+<script src="perfil.js"></script>
 </body>
 </html>

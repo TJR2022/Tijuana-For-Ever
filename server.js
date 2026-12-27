@@ -4,6 +4,7 @@ const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
 const fs = require('fs');
+const perfiles = require('./perfiles');
 const anuncios = require('./anuncios');
 const { censurar, nickGrosero } = require('./filtro');
 
@@ -28,12 +29,29 @@ app.get('/anuncios/:id.jpg', (req, res) => {
   if (!img) return res.sendStatus(404);
   res.set('x-content-type-options', 'nosniff').type('jpg').send(img);
 });
+app.get('/foto/:clave', async (req, res) => {
+  try {
+    const p = await perfiles.buscar(req.params.clave);
+    if (!p?.foto || p.suspendido) return res.sendStatus(404);
+    res.set({ 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=300' }).type('jpg').send(Buffer.from(p.foto, 'base64'));
+  } catch { res.sendStatus(503); }
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 const salas = new Map();     // numero -> { usuarios:Set, historial:[], trivia }
 const usuarios = new Map();  // socket.id -> usuario
 const reportes = [];          // últimos reportes (solo los ve el administrador)
-const vetados = new Map();   // ip -> hasta cuándo
+const vetados = new Map();
+const intentos = new Map();   // contraseñas fallidas
+const registros = new Map();  // cuentas nuevas por conexión
+function cupoDe(mapa, llave, maximo, ventana) {
+  const ahora = Date.now();
+  const marcas = (mapa.get(llave) || []).filter((t) => ahora - t < ventana);
+  const ok = marcas.length < maximo;
+  if (ok) marcas.push(ahora);
+  mapa.set(llave, marcas);
+  return ok;
+}   // ip -> hasta cuándo
 
 const COLORES = ['#ffd93b', '#ff4fd8', '#22e6ff', '#4dff88', '#ff5c6c', '#ffa53b', '#b98cff', '#ffffff'];
 const AVATARES = ['😎', '👩', '👨', '🤖', '⚽', '🎵', '🌮', '🌵', '🎮', '🦊', '🌹', '🛒'];
@@ -75,7 +93,7 @@ function salaConLugar() {
   }
 }
 
-const publico = (u) => ({ id: u.id, nick: u.nick, edad: u.edad, sexo: u.sexo, color: u.color, avatar: u.avatar, admin: u.admin, degradado: u.degradado });
+const publico = (u) => ({ id: u.id, nick: u.nick, edad: u.edad, sexo: u.sexo, color: u.color, avatar: u.avatar, admin: u.admin, degradado: u.degradado, cuenta: u.cuenta, foto: u.foto });
 const DEGRADADOS = ['arcoiris', 'fuego', 'mar', 'neon', 'mexico', 'oro'];
 const fallos = new Map();    // ip -> intentos de clave fallidos
 
@@ -171,20 +189,60 @@ io.on('connection', (socket) => {
   const reenviada = process.env.TRUST_PROXY && (h['cf-connecting-ip'] || h['x-forwarded-for']);
   const ip = reenviada ? reenviada.split(',').pop().trim() : socket.handshake.address;
 
-  socket.on('registrar', (datos, responder) => {
-    if (typeof responder !== 'function' || usuarios.has(socket.id)) return;
+  let registrando = false;
+  socket.on('registrar', async (datos, responder) => {
+    if (typeof responder !== 'function' || usuarios.has(socket.id) || registrando) return;
+    registrando = true;
+    try { await registrar(datos, responder); }
+    catch (e) { responder({ error: e.message }); }
+    finally { registrando = false; }
+  });
+
+  async function registrar(datos, responder) {
     let admin = false;
     if (datos?.clave) {
       admin = claveCorrecta(ip, datos.clave);
       if (!admin) return responder({ error: 'Clave de administrador incorrecta.' });
     }
     if (!admin && (vetados.get(ip) || 0) > Date.now()) return responder({ error: 'Fuiste expulsado. Intenta más tarde.' });
+    let perfil = null;
     let nick = limpiar(datos?.nick, 100).replace(/\s+/g, '_');
     if (!admin) nick = nick.replace(/[👑⭐]/gu, '');   // nadie más puede fingir la corona
     nick = [...nick].slice(0, 24).join('');
     if (!admin && nickGrosero(nick)) return responder({ error: 'Ese nick no está permitido, elige otro.' });
     if (nick.startsWith('/')) return responder({ error: 'El nick no puede empezar con /.' });
     const edad = Number(datos?.edad);
+    // Cuenta registrada: crear, entrar con contraseña o con la sesión recordada
+    const cuenta = datos?.token ? { token: datos.token } : datos?.cuenta;
+    const mayor = Number.isInteger(edad) && edad >= 18 && edad <= 99;
+    if (cuenta) {
+      if (!perfiles.disponible) return responder({ error: 'Los perfiles aún no están activados.' });
+      if (!mayor) return responder({ error: 'La sala es solo para mayores de 18.' });
+      if (cuenta.token) perfil = await perfiles.deSesion(cuenta.token);
+      else if (cuenta.modo === 'crear') {
+        if (nick.length < 3) return responder({ error: 'El nick necesita al menos 3 caracteres.' });
+        if (nickGrosero(nick) || nick.startsWith('/') || ['sistema', 'admin', 'moderador'].includes(normal(nick))) return responder({ error: 'Ese nick no está permitido.' });
+        if ([...usuarios.values()].some((u) => normal(u.nick) === normal(nick))) return responder({ error: 'Alguien está usando ese nick ahora.' });
+        if (!admin && !cupoDe(registros, ip, 3, 3600000)) return responder({ error: 'Demasiadas cuentas nuevas desde tu conexión. Intenta en una hora.' });
+        perfil = await perfiles.crear(nick, String(cuenta.password || ''));
+      } else {
+        const llave = `${ip}|${perfiles.clave(nick)}`;
+        if (!cupoDe(intentos, llave, 5, 600000)) return responder({ error: 'Demasiados intentos. Espera 10 minutos.' });
+        perfil = await perfiles.entrar(nick, String(cuenta.password || ''));
+        intentos.delete(llave);
+      }
+      if (perfil.suspendido) return responder({ error: 'Esta cuenta fue suspendida por el administrador.' });
+      nick = perfil.nick;
+      // Si quedó abierta otra ventana con la misma cuenta, se cierra
+      for (const otro of usuarios.values()) if (otro.cuenta === perfil.clave) {
+        const s = io.sockets.sockets.get(otro.id);
+        s?.emit('otra-sesion');
+        s?.disconnect(true);
+      }
+    } else if (!admin && (await perfiles.buscar(perfiles.clave(nick)).catch(() => null))) {
+      return responder({ error: 'Ese nick es de un usuario registrado. Entra con tu contraseña.' });
+    }
+    if (!socket.connected) return;
     if (nick.length < 3) return responder({ error: 'El nick necesita al menos 3 caracteres.' });
     if (!Number.isInteger(edad) || edad < 18 || edad > 99) return responder({ error: 'La sala es solo para mayores de 18.' });
     if (['sistema', 'admin', 'moderador'].includes(normal(nick)) ||
@@ -192,6 +250,7 @@ io.on('connection', (socket) => {
       return responder({ error: 'Ese nick ya está ocupado, prueba otro.' });
     }
     const u = {
+      cuenta: perfil?.clave || null, foto: perfil ? perfiles.urlFoto(perfil) : null,
       id: socket.id, nick, edad,
       sexo: ['H', 'M', 'X'].includes(datos.sexo) ? datos.sexo : 'X',
       color: COLORES.includes(datos.color) ? datos.color : COLORES[1],
@@ -200,10 +259,11 @@ io.on('connection', (socket) => {
       degradado: admin && DEGRADADOS.includes(datos.degradado) ? datos.degradado : null,
     };
     usuarios.set(socket.id, u);
-    responder({ ok: true, yo: publico(u) });
+    responder({ ok: true, yo: publico(u), token: perfil ? perfiles.sesion(perfil) : null });
+    if (!admin) anuncios.visita().catch(() => {});
     if (admin) reportes.forEach((r) => socket.emit('reporte', r));
     entrar(socket, salaConLugar());
-  });
+  }
 
   socket.on('cambiar-sala', (n) => {
     const u = usuarios.get(socket.id);
@@ -332,8 +392,58 @@ io.on('connection', (socket) => {
     salas.get(u.sala).historial = [];
     io.to(canal(u.sala)).emit('limpiar');
   });
+  // Perfiles
+  const conPerfil = (evento, accion) => socket.on(evento, async (dato, responder) => {
+    const u = usuarios.get(socket.id);
+    if (!u || typeof responder !== 'function') return;
+    try { responder(await accion(u, dato ?? {})); }
+    catch (e) { responder({ error: e.message }); }
+  });
+  // Actualiza la foto del usuario en la lista de su sala
+  const refrescar = (cuenta, foto) => usuarios.forEach((x) => {
+    if (x.cuenta !== cuenta) return;
+    x.foto = foto;
+    if (x.sala) io.to(canal(x.sala)).emit('lista', lista(x.sala));
+  });
+  conPerfil('perfil:ver', async (u, d) => {
+    const p = await perfiles.buscar(String(d.clave || u.cuenta));
+    if (!p || (p.suspendido && !u.admin)) return { error: 'Ese perfil no está disponible.' };
+    return { perfil: perfiles.ficha(p), mio: p.clave === u.cuenta };
+  });
+  conPerfil('perfil:guardar', async (u, d) => {
+    if (!u.cuenta) return { error: 'Necesitas una cuenta.' };
+    if (Date.now() - (u.ultimoPerfil || 0) < 5000) return { error: 'Espera unos segundos.' };
+    u.ultimoPerfil = Date.now();
+    const cambios = { bio: censurar(limpiar(d.bio, 200)), ciudad: censurar(limpiar(d.ciudad, 40)) };
+    if (d.foto) {
+      if (!Buffer.isBuffer(d.foto) || d.foto.length > 80 * 1024 || !TIPOS['image/jpeg'](d.foto)) return { error: 'Foto no válida.' };
+      cambios.foto = d.foto.toString('base64');
+      cambios.version = Date.now() % 1000000000;
+    }
+    await perfiles.cambiar(u.cuenta, cambios);
+    const p = await perfiles.buscar(u.cuenta);
+    refrescar(u.cuenta, perfiles.urlFoto(p));
+    return { perfil: perfiles.ficha(p), mio: true };
+  });
+  conPerfil('perfil:borrar', async (u) => {
+    if (!u.cuenta) return { error: 'Necesitas una cuenta.' };
+    await perfiles.borrar(u.cuenta);
+    setTimeout(() => socket.disconnect(true), 500);
+    return { ok: true };
+  });
+  conPerfil('perfil:moderar', async (u, d) => {
+    if (!u.admin) return { error: 'Solo el administrador.' };
+    const k = String(d.clave || '');
+    if (d.accion === 'limpiar') await perfiles.cambiar(k, { foto: null, bio: '', ciudad: '' });
+    else if (d.accion === 'suspender' || d.accion === 'reactivar') await perfiles.cambiar(k, { suspendido: d.accion === 'suspender' });
+    else return { error: 'Acción desconocida.' };
+    refrescar(k, null);
+    if (d.accion === 'suspender') usuarios.forEach((x) => x.cuenta === k && expulsar(u, x));
+    return { ok: true };
+  });
+
   // Banners rentados
-  const panel = () => ({ anuncios: anuncios.todos(), permanente: anuncios.permanente() });
+  const panel = () => ({ visitas: anuncios.resumen(), anuncios: anuncios.todos(), permanente: anuncios.permanente() });
   const conRespuesta = (evento, accion) => socket.on(evento, async (dato, responder) => {
     const u = usuarios.get(socket.id);
     if (!u?.admin || typeof responder !== 'function') return;
@@ -357,6 +467,17 @@ io.on('connection', (socket) => {
     await anuncios.agregar({ datos, plan, enlace, titulo: limpiar(d.titulo, 60) || 'Anuncio' });
   });
 
+  // Cada conexión cuenta una sola vez la vista y el clic de cada banner
+  const contados = new Set();
+  socket.on('banner', (d) => {
+    const u = usuarios.get(socket.id);
+    const tipo = d?.tipo === 'clic' ? 'clics' : 'vistas';
+    const clave = `${tipo}:${d?.id}`;
+    if (!u || u.admin || typeof d?.id !== 'string' || contados.size > 100 || contados.has(clave)) return;
+    contados.add(clave);
+    anuncios.contar(d.id, tipo).catch(() => {});
+  });
+
   soloAdmin('admin:descartar', (u, rid) => {
     const i = reportes.findIndex((r) => r.rid === rid);
     if (i >= 0) reportes.splice(i, 1);
@@ -372,4 +493,11 @@ io.on('connection', (socket) => {
 });
 
 anuncios.iniciar().catch((e) => console.error('No pude cargar los anuncios:', e.message));
+const respaldar = () => anuncios.guardarCifras().catch((e) => console.error('Estadísticas:', e.message));
+setInterval(respaldar, 10 * 60 * 1000).unref();
+// Render avisa antes de apagar: guardamos lo pendiente
+process.once('SIGTERM', () => {
+  setTimeout(() => process.exit(0), 8000).unref();
+  respaldar().finally(() => process.exit(0));
+});
 server.listen(PORT, () => console.log(`Sala ${NOMBRE} lista en http://localhost:${PORT}`));

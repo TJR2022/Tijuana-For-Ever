@@ -27,6 +27,10 @@ async function cargarBanners() {
     if (a.imagen) lamina.append(el('img', { src: a.imagen, alt: a.titulo || 'Anuncio' }));
     else lamina.append(el('strong', { textContent: a.titulo || '' }), el('span', { textContent: a.contacto && precios ? `${precios} MXN. Toca aquí` : a.texto || '' }));
     lamina.append(el('small', { textContent: 'Anuncio' }));
+    if (a.id) {
+      lamina.dataset.id = a.id;
+      lamina.addEventListener('click', () => socket.emit('banner', { id: a.id, tipo: 'clic' }));
+    }
     document.querySelector('#carrusel').insertBefore(lamina, document.querySelector('#puntos'));
   });
 
@@ -37,6 +41,8 @@ async function cargarBanners() {
   document.querySelector('#puntos').append(...puntos);
   function mostrar(i) {
     actual = i;
+    const id = laminas[i].dataset.id;
+    if (id && !document.querySelector('#chat').hidden && !document.hidden) socket.emit('banner', { id, tipo: 'vista' });
     laminas.forEach((l, k) => l.classList.toggle('activa', k === i));
     puntos.forEach((p, k) => p.classList.toggle('activa', k === i));
   }
